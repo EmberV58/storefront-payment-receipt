@@ -1,0 +1,1 @@
+"""Receipt issuing service."""
