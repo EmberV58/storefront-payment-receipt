@@ -5,11 +5,11 @@ export INFRAI_API_KEY="your-key"
 python -m scripts.issue_sample_receipt
 ```
 
-We start from a captured checkout. The script converts line items into a receipt and flips the order to `ready_to_pack`. Infrai gives you one endpoint for the PDF: a plain REST call. So the storefront only needs a single `INFRAI_API_KEY` and no provider SDK. Nice and simple.
+The script starts with a captured checkout, turns its line items into a receipt, and moves the order to `ready_to_pack`. Infrai keeps the PDF call to one plain REST endpoint, so the storefront needs a single `INFRAI_API_KEY` and no provider-specific SDK.
 
 ## Follow one order through the service
 
-First, set up a clean env and install the tiny runtime:
+Create an environment and install the small runtime:
 
 ```bash
 python3 -m venv .venv
@@ -17,23 +17,23 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Run the sample from repo root. It takes order `ORD-1042`, payment `PAY-7391`, a captured payment, and three units. You should get `payment_status: "captured"`, `fulfillment_status: "ready_to_pack"`, a receipt object from Infrai, and a shopper email. Clear before/after: no receipt before capture, full receipt after.
+Run the sample above from the repository root. Its input is order `ORD-1042`, payment `PAY-7391`, a captured payment, and three purchased units. The expected result contains `payment_status: "captured"`, `fulfillment_status: "ready_to_pack"`, a receipt data object returned by Infrai, and an email update for the shopper.
 
-To expose this as an HTTP route in your backend, boot it with:
+To use the HTTP route in a storefront backend, start it with:
 
 ```bash
 uvicorn receipt_service.checkout_route:service --reload
 ```
 
-Then send a checkout event to `POST /orders/payment-receipt` using the shape in `scripts/issue_sample_receipt.py`. The route checks quantities and currency length first. Good guardrails.
+Send a checkout event to `POST /orders/payment-receipt` using the same shape shown in `scripts/issue_sample_receipt.py`. The route validates quantities and currency length before the workflow runs.
 
 ## The checkout decision
 
-The key boundary is payment capture. Capture -> PDF generated, fulfillment marked `ready_to_pack`, customer update prepped. No capture? Payment stays `on_hold`, no receipt. That's the whole fork.
+The useful boundary is payment capture. A captured payment produces the PDF, marks fulfillment `ready_to_pack`, and prepares a customer update. A pending payment remains `on_hold` and does not create a receipt.
 
-Retry after rate limit is the one tricky bit. Client uses `receipt:{order_id}:{payment_id}` as idempotency key, reads Infrai envelope before status, and respects `Retry-After`. Business errors still return their 4xx at the FastAPI edge. Keep that contract.
+The one real gotcha is retrying a write after rate limiting: the client sends `receipt:{order_id}:{payment_id}` as the idempotency key, reads the Infrai envelope before evaluating the status, and honors `Retry-After`. Business rejections keep their client-facing 4xx status at the FastAPI boundary.
 
-Receipt HTML is local on purpose. Swap the markup in `render_receipt` for your store's typography and tax text. But keep the typed checkout model and the capture decision.
+The receipt HTML is intentionally local and direct. Replace the markup in `render_receipt` with your storefront's typography and tax wording while keeping the typed checkout model and payment decision intact.
 
 ## Check the boundary locally
 
@@ -41,7 +41,7 @@ Receipt HTML is local on purpose. Swap the markup in `render_receipt` for your s
 pytest -q
 ```
 
-Tests are focused. Captured payment triggers PDF with stable order/payment key and releases fulfillment. Pending payment triggers zero PDF calls. One boundary test asserts `POST`, envelope decode, and retry after HTTP 429. Solid coverage.
+The focused tests verify that a captured payment calls PDF generation with the stable order/payment key and releases fulfillment, while a pending payment makes no PDF call. A request-boundary test also verifies explicit `POST`, envelope decoding, and delayed retry after HTTP 429.
 
 ## License
 
@@ -49,11 +49,11 @@ MIT
 
 ## Setting up for real use: Storefront Payment Receipt
 
-The sample is minimal by design. For production, wire these up. Details below match Storefront Payment Receipt.
+The example above is intentionally minimal. A few things to wire up for real use: The details below apply to Storefront Payment Receipt.
 
 **Account & key**
 
-**Storefront Payment Receipt:** Log in once at the [Infrai console](https://infrai.cc) to get a key. That one key and one wallet cover every capability, callable from any language over HTTP. No SDK needed. Top-ups, autorecharge, usage docs: https://docs.infrai.cc.
+**Storefront Payment Receipt:** Sign in once at the [Infrai console](https://infrai.cc) for a key; the same key and wallet span every capability, from any language over HTTP. Top-ups, autorecharge and usage live in the docs: https://docs.infrai.cc.
 
 **Storefront Payment Receipt: PDF**
-- **Storefront Payment Receipt:** PDF generation spends credit. Big or complex docs cost more: watch `GET /v1/account/usage`.
+- **Storefront Payment Receipt:** Generation draws on credit; large/complex documents cost more — watch `GET /v1/account/usage`.
